@@ -1,7 +1,8 @@
-from datetime import datetime, timedelta, time
+from collections import deque
+from datetime import datetime, time
 from apscheduler.schedulers.background import BackgroundScheduler
 
-from src.eyesentinel.storage import log_event
+from src.eyesentinel.core import log_event
 from src.eyesentinel.vision import webcam_available, detect_glasses
 
 
@@ -32,6 +33,12 @@ class GlassGuardScheduler:
         self.scheduler = BackgroundScheduler()
         self.is_running = False
 
+        # Rolling history of recent glasses_check results, used for
+        # temporal smoothing so a single noisy/misread frame doesn't
+        # trigger a notification on its own.
+        window = int(self.settings.get("smoothing_window", 3))
+        self._recent_results = deque(maxlen=max(1, window))
+
     def start(self):
         if self.is_running:
             return
@@ -41,6 +48,10 @@ class GlassGuardScheduler:
 
         if mins == 0 and secs == 0:
             secs = 5  # safety fallback
+
+        # Re-apply smoothing window in case settings changed since init
+        window = int(self.settings.get("smoothing_window", 3))
+        self._recent_results = deque(maxlen=max(1, window))
 
         self.scheduler.add_job(
             self.run_checks,
@@ -96,11 +107,28 @@ class GlassGuardScheduler:
                 return
 
         if self.settings.get("enable_glasses_checks", True):
-            result, conf = detect_glasses(camera_index)
+            debug = bool(self.settings.get("debug_save_snapshots", False))
+            calib = self.settings.get("calibration", {})
+            result, conf = detect_glasses(
+                camera_index,
+                save_debug_snapshot=debug,
+                no_glasses_baseline=calib.get("no_glasses"),
+                glasses_baseline=calib.get("glasses"),
+            )
             log_event("glasses_check", {"result": result, "confidence": conf})
 
-            if result == "no_glasses":
+            self._recent_results.append(result)
+
+            min_agree = int(self.settings.get("smoothing_min_agree", 2))
+            no_glasses_count = sum(1 for r in self._recent_results if r == "no_glasses")
+
+            # Only notify once enough of the recent checks agree —
+            # avoids firing off a single misread frame.
+            if no_glasses_count >= min_agree:
                 self.bridge.request_notify.emit(
                     "EyeSentinel",
                     "Please wear your glasses 👓"
                 )
+                # Reset so we don't spam a notification every single
+                # check while still not wearing glasses.
+                self._recent_results.clear()
