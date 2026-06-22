@@ -186,16 +186,19 @@ class CameraTestDialog(QDialog):
         self._preview_timer.start(200)
 
     def _calib_status_text(self, ng: dict, g: dict) -> str:
-        ng_done = ng.get("edge_density") is not None
-        g_done = g.get("edge_density") is not None
+        regions = ["left_eye", "right_eye", "bridge"]
+        ng_done = any(ng.get(r) is not None for r in regions)
+        g_done = any(g.get(r) is not None for r in regions)
 
         if ng_done and g_done:
-            gap = abs(g["edge_density"] - ng["edge_density"])
-            return (
-                f"Calibrated both states. No-glasses edge: {ng['edge_density']:.3f}, "
-                f"glasses edge: {g['edge_density']:.3f} (gap: {gap:.3f}). "
-                f"Detection will use the midpoint between these."
-            )
+            lines = ["Calibrated both states, per region:"]
+            for r in regions:
+                ng_val = ng.get(r)
+                g_val = g.get(r)
+                if ng_val is not None and g_val is not None:
+                    gap = abs(g_val - ng_val)
+                    lines.append(f"  {r}: no-glasses={ng_val:.3f}  glasses={g_val:.3f}  gap={gap:.3f}")
+            return "\n".join(lines)
         elif ng_done and not g_done:
             return "No-glasses captured. Now put your glasses ON and click 'Calibrate — With Glasses'."
         elif g_done and not ng_done:

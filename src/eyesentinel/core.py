@@ -47,14 +47,14 @@ DEFAULT_SETTINGS = {
     "smoothing_window": 3,
     "smoothing_min_agree": 2,
 
-    # Per-user two-point calibration. Captured once with no glasses on,
-    # and once with glasses on — detection then uses the MEASURED GAP
-    # between your own two states (rather than a guessed margin above a
-    # single baseline), which is far more accurate and adapts to your
-    # specific camera/lighting/frame style.
+    # Per-user two-point calibration, now captured PER FACE REGION
+    # (left eye, right eye, nose bridge) independently rather than one
+    # merged reading — this lets detection vote per-region instead of
+    # one shadow/glare spot over a single eye skewing everything.
+    # Captured once with no glasses on, and once with glasses on.
     "calibration": {
-        "no_glasses": {"edge_density": None, "glare_ratio": None},
-        "glasses": {"edge_density": None, "glare_ratio": None},
+        "no_glasses": {"left_eye": None, "right_eye": None, "bridge": None},
+        "glasses": {"left_eye": None, "right_eye": None, "bridge": None},
     },
 
     # Start EyeSentinel automatically when Windows logs in.
